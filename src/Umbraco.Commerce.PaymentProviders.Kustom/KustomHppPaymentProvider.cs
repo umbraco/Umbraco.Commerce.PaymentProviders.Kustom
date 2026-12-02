@@ -102,7 +102,7 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom
             {
                 await DisableStoredSessionAsync(ctx, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 logger.Warn(ex, "Failed to disable Kustom HPP session {KustomSessionId} for order {OrderNumber} before creating a new one", ctx.Order.Properties["kustomSessionId"]?.Value, ctx.Order.OrderNumber);
             }
