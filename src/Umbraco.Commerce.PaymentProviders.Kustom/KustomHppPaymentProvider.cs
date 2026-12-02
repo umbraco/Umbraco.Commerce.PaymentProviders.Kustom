@@ -104,7 +104,8 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                logger.Warn(ex, "Failed to disable Kustom HPP session {KustomSessionId} for order {OrderNumber} before creating a new one", ctx.Order.Properties["kustomSessionId"]?.Value, ctx.Order.OrderNumber);
+                logger.Warn("Failed to disable the previous Kustom HPP session for order {OrderNumber} before creating a new one", ctx.Order.OrderNumber);
+                logger.Debug("The Kustom HPP session that failed to disable for order {OrderNumber} is {KustomSessionId}: {Error}", ctx.Order.OrderNumber, ctx.Order.Properties["kustomSessionId"]?.Value, ex);
             }
 
             var kustomSecretToken = Guid.NewGuid().ToString("N");
@@ -347,7 +348,8 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom
             {
                 // Kustom answers 400 when the session was already completed and 404 when it expired or
                 // can't be found. Either way there is nothing left to disable. Other failures are thrown.
-                logger.Info("Kustom HPP session {KustomSessionId} for order {OrderNumber} was already completed, expired or gone, so there was nothing to disable", sessionId, context.Order.OrderNumber);
+                logger.Info("The previous Kustom HPP session for order {OrderNumber} was already completed, expired or gone, so there was nothing to disable", context.Order.OrderNumber);
+                logger.Debug("The Kustom HPP session that was already gone for order {OrderNumber} is {KustomSessionId}", context.Order.OrderNumber, sessionId);
             }
         }
 

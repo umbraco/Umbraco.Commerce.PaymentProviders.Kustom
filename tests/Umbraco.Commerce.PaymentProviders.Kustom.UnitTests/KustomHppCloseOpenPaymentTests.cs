@@ -233,7 +233,7 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom.UnitTests
         }
 
         [Fact]
-        public async Task Given_A_Failed_Disable_When_A_New_Form_Is_Built_Then_A_Warning_Names_The_Order_And_The_Session()
+        public async Task Given_A_Failed_Disable_When_A_New_Form_Is_Built_Then_A_Warning_Names_The_Order_And_Not_The_Session()
         {
             // preparation
             QueueSuccessfulFormResponses(disableStatus: 500);
@@ -242,9 +242,9 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom.UnitTests
             await NewProvider().GenerateFormAsync(NewContext(OldSessionId));
 
             // asserts
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn"
-                && e.Args.Contains(OldSessionId)
-                && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug();
+            _logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldSessionId));
         }
 
         // Scenario: the old session is already gone (Kustom answers 400 for a completed session and 404 for an expired or unknown one)
@@ -261,7 +261,9 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom.UnitTests
 
             // asserts
             await act.Should().NotThrowAsync();
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OldSessionId) && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug();
+            _logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldSessionId));
         }
 
         [Fact]
@@ -291,7 +293,9 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom.UnitTests
             // asserts
             result.Form.Action.Should().Be("https://pay.kustom.test/new");
             _logger.Entries.Should().NotContain(e => e.Method == "Warn");
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OldSessionId) && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug();
+            _logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldSessionId));
         }
 
         private static bool HasInner<T>(Exception ex)
@@ -416,6 +420,17 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom.UnitTests
                 Set(state, nameof(CurrencyState.Name), "Swedish krona");
                 return Create<CurrencyReadOnly>(state);
             }
+        }
+
+        // Arguments are compared by equality elsewhere, so check their text here, which covers exceptions and their inner exceptions.
+        private void AssertSessionIdOnlyLoggedAtDebug()
+        {
+            IEnumerable<string> aboveDebug = _logger.Entries
+                .Where(e => e.Method != "Debug")
+                .SelectMany(e => e.Args)
+                .Select(a => a?.ToString() ?? string.Empty);
+
+            aboveDebug.Should().NotContain(text => text.Contains(OldSessionId));
         }
 
         private class CapturingLogger : DispatchProxy
