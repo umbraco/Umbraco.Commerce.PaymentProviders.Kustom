@@ -96,6 +96,17 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom
                 throw new InvalidOperationException("Currency must be a valid ISO 4217 currency code: " + currency.Name);
             }
 
+            // A previous session for this order would otherwise stay payable on Kustom's page.
+            // Failing to disable it must not stop the customer from getting a new one.
+            try
+            {
+                await DisableStoredSessionAsync(ctx, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Failed to disable Kustom HPP session {KustomSessionId} for order {OrderNumber} before creating a new one", ctx.Order.Properties["kustomSessionId"]?.Value, ctx.Order.OrderNumber);
+            }
+
             var kustomSecretToken = Guid.NewGuid().ToString("N");
             var clientConfig = GetKustomClientConfig(ctx.Settings);
             var client = new KustomClient(clientConfig);
@@ -308,6 +319,36 @@ namespace Umbraco.Commerce.PaymentProviders.Kustom
                     { "kustomSecretToken", kustomSecretToken }
                 }
             };
+        }
+
+        public override async Task CloseOpenPaymentAsync(PaymentProviderContext<KustomHppSettings> context, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+
+            await DisableStoredSessionAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Disables the HPP session stored on the order, if any. Settings supply the credentials and base URL.
+        private async Task DisableStoredSessionAsync(PaymentProviderContext<KustomHppSettings> context, CancellationToken cancellationToken)
+        {
+            var sessionId = context.Order.Properties["kustomSessionId"]?.Value;
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                return;
+            }
+
+            var client = new KustomClient(GetKustomClientConfig(context.Settings));
+
+            try
+            {
+                await client.DisableHppSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (KustomApiException ex) when (ex.StatusCode is 400 or 404)
+            {
+                // Kustom answers 400 when the session was already completed and 404 when it expired or
+                // can't be found. Either way there is nothing left to disable. Other failures are thrown.
+                logger.Info("Kustom HPP session {KustomSessionId} for order {OrderNumber} was already completed, expired or gone, so there was nothing to disable", sessionId, context.Order.OrderNumber);
+            }
         }
 
         public override async Task<CallbackResult> ProcessCallbackAsync(PaymentProviderContext<KustomHppSettings> ctx, CancellationToken cancellationToken = default)
